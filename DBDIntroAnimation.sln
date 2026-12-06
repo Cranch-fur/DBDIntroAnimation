@@ -1,0 +1,31 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.13.35919.96 d17.13
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "DBDIntroAnimation", "DBDIntroAnimation\DBDIntroAnimation.vcxproj", "{9B50E195-93D9-4CAF-9346-7504BCB378CB}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|x64 = Debug|x64
+		Debug|x86 = Debug|x86
+		Release|x64 = Release|x64
+		Release|x86 = Release|x86
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{9B50E195-93D9-4CAF-9346-7504BCB378CB}.Debug|x64.ActiveCfg = Debug|x64
+		{9B50E195-93D9-4CAF-9346-7504BCB378CB}.Debug|x64.Build.0 = Debug|x64
+		{9B50E195-93D9-4CAF-9346-7504BCB378CB}.Debug|x86.ActiveCfg = Debug|Win32
+		{9B50E195-93D9-4CAF-9346-7504BCB378CB}.Debug|x86.Build.0 = Debug|Win32
+		{9B50E195-93D9-4CAF-9346-7504BCB378CB}.Release|x64.ActiveCfg = Release|x64
+		{9B50E195-93D9-4CAF-9346-7504BCB378CB}.Release|x64.Build.0 = Release|x64
+		{9B50E195-93D9-4CAF-9346-7504BCB378CB}.Release|x86.ActiveCfg = Release|Win32
+		{9B50E195-93D9-4CAF-9346-7504BCB378CB}.Release|x86.Build.0 = Release|Win32
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ExtensibilityGlobals) = postSolution
+		SolutionGuid = {18C7C6C2-A20B-4C61-B2FA-871E9A52C438}
+	EndGlobalSection
+EndGlobal
