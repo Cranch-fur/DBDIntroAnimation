@@ -188,6 +188,7 @@ namespace Utilities
 
 
 		static bool IsInitialized();
+		static bool IsObjectAlive(const SDK::UObject* object);
 
 
 		enum class E_MatchPopulationType
@@ -205,6 +206,8 @@ namespace Utilities
 
 
 		static void SetHUDVisibility(SDK::UWorld* world, const bool& inVisibility);
+		static void SetHUDVisibility(const std::vector<SDK::UCoreHudRootWidget*>& hudWidgets, const bool& inVisibility);
+		static std::vector<SDK::UCoreHudRootWidget*> GetHUDWidgets(SDK::UWorld* world);
 
 
 		static void SetBotsPaused(SDK::UWorld* world, const bool& inPaused);

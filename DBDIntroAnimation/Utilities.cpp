@@ -823,16 +823,25 @@ Utilities::Game::E_GameState Utilities::Game::GetGameState(SDK::UWorld* worldRef
     if (worldReference == nullptr)
         return E_GameState::None;
 
-    std::wstring levelName = SDK::UGameplayStatics::GetCurrentLevelName(worldReference, true).ToWString();
-    if (levelName == L"StartScreen")
+    /* Short name of the world's package, like UGameplayStatics::GetCurrentLevelName, without an engine-allocated FString that can't be freed here. */
+    const SDK::UObject* outermost = worldReference;
+    while (outermost->Outer != nullptr)
+        outermost = outermost->Outer;
+
+    std::string levelName = outermost->GetName();
+    size_t lastSlash = levelName.find_last_of('/');
+    if (lastSlash != std::string::npos)
+        levelName = levelName.substr(lastSlash + 1);
+
+    if (levelName == "StartScreen")
         return E_GameState::StartScreen;
-    else if (levelName == L"OfflineLobby")
+    else if (levelName == "OfflineLobby")
         return E_GameState::OfflineLobby;
-    else if (levelName == L"OnlineLobby")
+    else if (levelName == "OnlineLobby")
         return E_GameState::OnlineLobby;
-    else if (String::Contains(levelName, L"Tutorial"))
+    else if (String::Contains(levelName, std::string("Tutorial")))
         return E_GameState::Tutorial;
-    else if (levelName == L"ProceduralLevel")
+    else if (levelName == "ProceduralLevel")
         return E_GameState::Match;
     else
         return E_GameState::None;
@@ -929,11 +938,17 @@ bool Utilities::Game::IsInitialized()
     if (SDK::UObject::GObjects == nullptr || SDK::UObject::GObjects->Num() == 0)
         return false;
 
+    /* Memory reads only, so it's safe to call from any thread. */
     SDK::UWorld* world = SDK::UWorld::GetWorld();
-    if (world == nullptr)
-        return false;
+    return world != nullptr && world->OwningGameInstance != nullptr;
+}
 
-    return SDK::UGameplayStatics::GetGameInstance(world);
+
+
+bool Utilities::Game::IsObjectAlive(const SDK::UObject* object)
+{
+    const uint32_t deadFlags = static_cast<uint32_t>(SDK::EObjectFlags::BeginDestroyed) | static_cast<uint32_t>(SDK::EObjectFlags::FinishDestroyed);
+    return object != nullptr && (static_cast<uint32_t>(object->Flags) & deadFlags) == 0;
 }
 
 
@@ -961,14 +976,14 @@ Utilities::Game::E_MatchPopulationType Utilities::Game::GetMatchPopulationType(S
 
     for (SDK::ADBDPlayer* plr : players)
     {
-        if (plr->PlayerState != playerState && plr->PlayerState->IsA(SDK::ADBDPlayerState::StaticClass()))
-        {
-            SDK::ADBDPlayerState* dbdPlayerState = static_cast<SDK::ADBDPlayerState*>(plr->PlayerState);
-            if (dbdPlayerState->bIsABot)
-                areBotsPresent = true;
-            else
-                arePlayersPresent = true;
-        }
+        if (plr->PlayerState == nullptr || plr->PlayerState == playerState || plr->PlayerState->IsA(SDK::ADBDPlayerState::StaticClass()) == false)
+            continue;
+
+        SDK::ADBDPlayerState* dbdPlayerState = static_cast<SDK::ADBDPlayerState*>(plr->PlayerState);
+        if (dbdPlayerState->bIsABot)
+            areBotsPresent = true;
+        else
+            arePlayersPresent = true;
     }
 
     if (areBotsPresent && arePlayersPresent) return E_MatchPopulationType::BotsAndPlayers;
@@ -985,18 +1000,17 @@ std::vector<SDK::ADBDPlayer*> Utilities::Game::GetPlayers()
 {
     std::vector<SDK::ADBDPlayer*> outputArray;
 
-    int32_t objectsNum = SDK::UObject::GObjects->Num();
-    for (int i = 0; i < objectsNum; i++)
+    /* Character pawns live in the persistent level, its actor list is far shorter than GObjects. */
+    SDK::UWorld* world = SDK::UWorld::GetWorld();
+    if (world == nullptr || world->PersistentLevel == nullptr)
+        return outputArray;
+
+    SDK::TArray<SDK::AActor*>& actors = world->PersistentLevel->Actors;
+    for (int32_t i = 0; i < actors.Num(); i++)
     {
-        SDK::UObject* objectReference = SDK::UObject::GObjects->GetByIndex(i);
-
-        if (objectReference == nullptr || objectReference->IsDefaultObject())
-            continue;
-
-        if (objectReference->IsA(SDK::ADBDPlayer::StaticClass()))
-        {
-            outputArray.push_back(static_cast<SDK::ADBDPlayer*>(objectReference));
-        }
+        SDK::AActor* actor = actors[i];
+        if (actor != nullptr && actor->IsA(SDK::ADBDPlayer::StaticClass()))
+            outputArray.push_back(static_cast<SDK::ADBDPlayer*>(actor));
     }
 
     return outputArray;
@@ -1007,15 +1021,16 @@ std::vector<SDK::ADBDPlayer*> Utilities::Game::GetPlayers()
 
 void Utilities::Game::SetHUDVisibility(SDK::UWorld* world, const bool& inVisibility)
 {
-    if (world == nullptr)
-        return;
+    SetHUDVisibility(GetHUDWidgets(world), inVisibility);
+}
 
-    SDK::TArray<SDK::UUserWidget*> foundWidgets;
-    SDK::UWidgetBlueprintLibrary::GetAllWidgetsOfClass(world, &foundWidgets, SDK::UCoreHudRootWidget::StaticClass(), false);
-
-    for (SDK::UUserWidget* widget : foundWidgets)
+void Utilities::Game::SetHUDVisibility(const std::vector<SDK::UCoreHudRootWidget*>& hudWidgets, const bool& inVisibility)
+{
+    for (SDK::UCoreHudRootWidget* hudWidget : hudWidgets)
     {
-        SDK::UCoreHudRootWidget* hudWidget = static_cast<SDK::UCoreHudRootWidget*>(widget);
+        if (IsObjectAlive(hudWidget) == false)
+            continue;
+
         if (inVisibility)
         {
             hudWidget->SetVisibility(SDK::ESlateVisibility::HitTestInvisible);
@@ -1029,6 +1044,25 @@ void Utilities::Game::SetHUDVisibility(SDK::UWorld* world, const bool& inVisibil
     }
 }
 
+/* The engine allocates the array GetAllWidgetsOfClass fills and it can't be freed here, so call this rarely and keep the result. */
+std::vector<SDK::UCoreHudRootWidget*> Utilities::Game::GetHUDWidgets(SDK::UWorld* world)
+{
+    std::vector<SDK::UCoreHudRootWidget*> hudWidgets;
+    if (world == nullptr)
+        return hudWidgets;
+
+    SDK::TArray<SDK::UUserWidget*> foundWidgets;
+    SDK::UWidgetBlueprintLibrary::GetAllWidgetsOfClass(world, &foundWidgets, SDK::UCoreHudRootWidget::StaticClass(), false);
+
+    for (SDK::UUserWidget* widget : foundWidgets)
+    {
+        if (widget != nullptr)
+            hudWidgets.push_back(static_cast<SDK::UCoreHudRootWidget*>(widget));
+    }
+
+    return hudWidgets;
+}
+
 
 
 
@@ -1037,27 +1071,22 @@ void Utilities::Game::SetBotsPaused(SDK::UWorld* world, const bool& inPaused)
     if (world == nullptr)
         return;
 
-    std::vector<SDK::ADBDPlayer*> players = GetPlayers();
-    if (players.empty())
-        return;
-
-    for (SDK::ADBDPlayer* plr : players)
+    for (SDK::ADBDPlayer* plr : GetPlayers())
     {
-        if (plr != nullptr && plr->PlayerState != nullptr && plr->PlayerState->IsA(SDK::ADBDPlayerState::StaticClass()))
-        {
-            SDK::ADBDPlayerState* dbdPlayerState = static_cast<SDK::ADBDPlayerState*>(plr->PlayerState);
-            if (dbdPlayerState->bIsABot)
-            {
-                if (dbdPlayerState->GetGameRole() == SDK::EPlayerRole::VE_Slasher)
-                    plr->CustomTimeDilation = inPaused ? 0.0f : 1.0f;
+        if (plr->PlayerState == nullptr || plr->PlayerState->IsA(SDK::ADBDPlayerState::StaticClass()) == false)
+            continue;
 
-                SDK::ADBDAIController* botController = static_cast<SDK::ADBDAIController*>(plr->Controller);
-                if (botController)
-                {
-                    botController->SetIgnoreMoveInput(inPaused);
-                    botController->SetIgnoreLookInput(inPaused);
-                }
-            }
+        SDK::ADBDPlayerState* dbdPlayerState = static_cast<SDK::ADBDPlayerState*>(plr->PlayerState);
+        if (dbdPlayerState->bIsABot == false)
+            continue;
+
+        if (dbdPlayerState->GetGameRole() == SDK::EPlayerRole::VE_Slasher)
+            plr->CustomTimeDilation = inPaused ? 0.0f : 1.0f;
+
+        if (SDK::AController* botController = plr->Controller)
+        {
+            botController->SetIgnoreMoveInput(inPaused);
+            botController->SetIgnoreLookInput(inPaused);
         }
     }
 }
